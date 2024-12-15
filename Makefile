@@ -7,7 +7,7 @@ build: src/*.c
 
 install: build
 	cp ctl /usr/local/bin/
-	cp libctl.h /usr/local/include/
+	cp src/libctl.h /usr/local/include/
 	rm ./ctl
 
 clean:
