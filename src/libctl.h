@@ -36,8 +36,8 @@ http_resp_t ctl_serve_page(http_req_t *request, const char *title, ctl_fn_t fn, 
   };
   ctl_fn(&html, ctx);
   http_resp_t response = http_resp_create(HTTP_STATUS_OK);
-  http_header_set(&response, "Content-Type", "text/html");
-  http_resp_body_set(&response, html, strlen(html));
+  http_resp_header(&response, "Content-Type", "text/html");
+  http_resp_body(&response, html, strlen(html));
   free(html);
   return response;
 }
@@ -50,8 +50,8 @@ http_resp_t ctl_serve_component(http_req_t *request, ctl_fn_t fn, void *data) {
   };
   fn(&html, ctx);
   http_resp_t response = http_resp_create(HTTP_STATUS_OK);
-  http_header_set(&response, "Content-Type", "text/html");
-  http_resp_body_set(&response, html, strlen(html));
+  http_resp_header(&response, "Content-Type", "text/html");
+  http_resp_body(&response, html, strlen(html));
   free(html);
   return response;
 }
