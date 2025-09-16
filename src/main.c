@@ -1,29 +1,45 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
+#include <getopt.h>
 
 #define LIB_STR_IMPL
 #include <libstr.h>
+
+#define CTL_TMP_C_PATH ".ctl_tmp.c"
+#define CTL_TMP_SO_PATH ".ctl_tmp.so"
 
 typedef enum {
   CTL_ERR_OK,
   CTL_ERR_NO_ARGS,
   CTL_ERR_NO_FILE,
+  CTL_ERR_NO_WRITE,
   CTL_ERR_UNCLOSED_CODE,
+  CTL_ERR_NO_COMPILE,
 } ctl_error_t;
+
+typedef enum {
+  CTL_MODE_HEADER,
+  CTL_MODE_MODULE,
+} ctl_mode_t;
 
 void ctl_error_str(ctl_error_t err) {
   switch (err) {
     case CTL_ERR_OK:
       break;
     case CTL_ERR_NO_ARGS:
-      printf("Usage: ctl <filename>\n");
+      fprintf(stderr, "Usage: ctl -h <templ_path> (HEADER), ctl -o <templ_path> (MODULE)\n");
       break;
     case CTL_ERR_NO_FILE:
-      printf("Error: No file found!\n");
+      fprintf(stderr, "Error: No file found!\n");
+      break;
+    case CTL_ERR_NO_WRITE:
+      fprintf(stderr, "Error: Can't write to file!\n");
       break;
     case CTL_ERR_UNCLOSED_CODE:
-      printf("Error: Unclosed code block!\n");
+      fprintf(stderr, "Error: Unclosed code block!\n");
+      break;
+    case CTL_ERR_NO_COMPILE:
+      fprintf(stderr, "Error: Failed to compile!\n");
       break;
   }
 }
@@ -55,11 +71,13 @@ char *str_hex_len(char *str, int len) {
   return ret;
 }
 
-ctl_error_t ctl_render(char **template, char *content) {
+ctl_error_t ctl_render(ctl_mode_t mode, char **template, char *content) {
   int len = strlen(content);
   int set = 0;
   int is_code = 0;
-  str_append(template, "{\n");
+  int templ = 0;
+  str_append(template, "#include <dlfcn.h>\n");
+  str_append(template, "#include <so/ctl.h>\n");
   for (int i = 0; i < len; i++) {
     if (content[i] == '%') {
       // ignore escaped %
@@ -68,8 +86,27 @@ ctl_error_t ctl_render(char **template, char *content) {
         continue;
       }
       if (is_code) {
-        str_append_len(template, content + set, i - set);
-        str_append(template, "\n");
+        for (int j = 0; j < i - set; j++) {
+          if (strncmp(content + set + j, "TEMPLDEF", 8) == 0) {
+            templ = 1;
+          }
+          if (strncmp(content + set + j, "ENDTEMPL", 8) == 0) {
+            templ = 0;
+          }
+        }
+        if (mode == CTL_MODE_MODULE) {
+          str_append_len(template, content + set, i - set);
+          str_append(template, "\n");
+        }
+        if (mode == CTL_MODE_HEADER && templ == 1) {
+          templ = 0;
+          char *templdef = NULL;
+          str_append_len(&templdef, content + set, i - set);
+          str_append(&templdef, "\n");
+          templdef = str_replace_all(templdef, "CTL_TEMPLDEF", "__CTL_TEMPLDEF_HEADER");
+          str_append(template, templdef);
+          free(templdef);
+        }
       }
       else {
         const int STRING_LIMIT = 4095;
@@ -87,9 +124,11 @@ ctl_error_t ctl_render(char **template, char *content) {
           rem_len -= hex_len;
           char *str = str_replace_all_len(content + set + idx, "%%", "%", hex_len);
           char *hex = str_hex_len(str, strlen(str));
-          str_append(template, "CTL_OUT(ctl_out, \"");
-          str_append(template, hex);
-          str_append(template, "\");\n");
+          if (mode == CTL_MODE_MODULE && templ == 1) {
+            str_append(template, "ctl->write(\"");
+            str_append(template, hex);
+            str_append(template, "\");\n");
+          }
           free(str);
           free(hex);
           idx += hex_len;
@@ -118,15 +157,16 @@ ctl_error_t ctl_render(char **template, char *content) {
       rem_len -= hex_len;
       char *str = str_replace_all_len(content + set + idx, "%%", "%", hex_len);
       char *hex = str_hex_len(str, strlen(str));
-      str_append(template, "CTL_OUT(ctl_out, \"");
-      str_append(template, hex);
-      str_append(template, "\");\n");
+      if (mode == CTL_MODE_MODULE && templ == 1) {
+        str_append(template, "ctl->write(\"");
+        str_append(template, hex);
+        str_append(template, "\");\n");
+      }
       free(str);
       free(hex);
       idx += hex_len;
     }
   }
-  str_append(template, "}\n");
   *template = str_replace_all(*template, "%%", "%");
   return CTL_ERR_OK;
 }
@@ -146,32 +186,102 @@ ctl_error_t ctl_file_read(char **content, const char *filename) {
   return CTL_ERR_OK;
 }
 
+ctl_error_t ctl_file_read_binary(char **binary, size_t *len, const char *filename) {
+  FILE *fp = fopen(filename, "rb");
+  if (fp == NULL) {
+    return CTL_ERR_NO_FILE;
+  }
+  fseek(fp, 0, SEEK_END);
+  *len = ftell(fp);
+  fseek(fp, 0, SEEK_SET);
+  *binary = calloc(*len, sizeof(char));
+  fread(*binary, sizeof(char), *len, fp);
+  fclose(fp);
+  return CTL_ERR_OK;
+}
+
+ctl_error_t ctl_file_write(const char *content, const char *filename) {
+  FILE *fp = fopen(filename, "w");
+  if (fp == NULL) {
+    return CTL_ERR_NO_FILE;
+  }
+  if (fwrite(content, sizeof(char), strlen(content), fp) < 0) {
+    return CTL_ERR_NO_WRITE;
+  }
+  fclose(fp);
+  return CTL_ERR_OK;
+}
+
 int main(int argc, char **argv) {
   ctl_error_t err;
-  if (argc < 2) {
+  opterr = 0;
+  ctl_mode_t mode;
+  char *path = NULL;
+  int opt;
+  while ((opt = getopt(argc, argv, "h:o:")) != -1) {
+    switch (opt) {
+      case 'h':
+        mode = CTL_MODE_HEADER;
+        path = optarg;
+        break;
+      case 'o':
+        mode = CTL_MODE_MODULE;
+        path = optarg;
+        break;
+      default:
+        err = CTL_ERR_NO_ARGS;
+        ctl_error_str(err);
+        return err;
+    }
+  }
+  if (path == NULL) {
     err = CTL_ERR_NO_ARGS;
     ctl_error_str(err);
     return err;
   }
-  char *filename = argv[1];
   char *content = NULL;
-  err = ctl_file_read(&content, filename);
+  err = ctl_file_read(&content, path);
   if (err != CTL_ERR_OK) {
     ctl_error_str(err);
     return err;
   }
   char *template = NULL;
-  err = ctl_render(&template, content);
+  err = ctl_render(mode, &template, content);
+  free(content);
   if (err != CTL_ERR_OK) {
-    ctl_error_str(err);
-    free(content);
     if (template != NULL) {
       free(template);
     }
+    ctl_error_str(err);
     return err;
   }
-  printf("%s\n", template);
-  free(template);
-  free(content);
-  return CTL_ERR_OK;
+  if (mode == CTL_MODE_HEADER) {
+    fprintf(stdout, "%s", template);
+    free(template);
+    return CTL_ERR_OK;
+  }
+  if (mode == CTL_MODE_MODULE) {
+    err = ctl_file_write(template, CTL_TMP_C_PATH);
+    free(template);
+    char cmd[500];
+    snprintf(cmd, sizeof(cmd), "cc -shared -fPIC -o %s %s", CTL_TMP_SO_PATH, CTL_TMP_C_PATH);
+    int rc = system(cmd);
+    remove(CTL_TMP_C_PATH);
+    if (rc != 0) {
+      err = CTL_ERR_NO_COMPILE;
+      ctl_error_str(err);
+      return err;
+    }
+    char *binary = NULL;
+    size_t len = 0;
+    err = ctl_file_read_binary(&binary, &len, CTL_TMP_SO_PATH);
+    remove(CTL_TMP_SO_PATH);
+    if (err != CTL_ERR_OK) {
+      ctl_error_str(err);
+      return err;
+    }
+    fwrite(binary, sizeof(char), len, stdout);
+    free(binary);
+    return CTL_ERR_OK;
+  }
 }

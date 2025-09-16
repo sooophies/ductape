@@ -5,34 +5,52 @@ Static template generator for C
 ## Usage
 
 ```html
-<h1>Hello, % STRING(name) %!</h1>
-<ul>
-  % for (int i = 0; i < len; i++) { %
-    <li>Item % NUMBER(i) %</li>
-  % } %
-</ul>
+% #include "src/ctl_macro.h" %
+
+% CTL_TEMPLDEF(
+  example,
+  char *title;
+) %
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title>% STRING(ctx->title) %</title>
+  </head>
+</html>
+
+% CTL_ENDTEMPL %
 ```
 
 ```bash
-ctl example.html > ctl_example.h
+ctl -h example.html > ctl_example.h
+ctl -o example.html > ctl_example.so
 ```
 
 ```c
-#define LIB_CTL_IMPL
-#include <libctl.h>
+#include <so/ctl.h>
+#include "ctl/ctl_example.h"
 
-#define CTL_OUT(out, x) { \
-  str_append(out, x); \
-}
-#define STRING(x) str_append(ctl_out, x);
-#define NUMBER(x) { \
-  str_appendf(ctl_out, "%d", x); \
+#define CTL_DL_PATH($name) "./ctl_" #$name ".so"
+
+char *__out = NULL;
+
+void __ctl_write(const char *str) {
+  str_append(&__out, (char *) str);
 }
 
-void ctl_fn_example(char **ctl_out, ctl_ctx_t ctx) {
-  (void) ctx;
-  char *name = "world";
-  int len = 10;
-  #include "ctl_example.h"
+ctl_t __ctl = {
+  .write = __ctl_write,
+};
+
+HTTP_GET("/example", example_page)
+  example_t example = {
+    .title = title,
+  };
+  return ctl_serve(&example, example_render, CTL_DL_PATH(example));
 }
+```
+
+```c
+#define STRING(x) ctl->write(x);
 ```
