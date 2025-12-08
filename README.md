@@ -1,56 +1,75 @@
-# ctl
+# so/ctl
 
 Static template generator for C
+
+## Installation
+
+```
+sudo make install
+```
 
 ## Usage
 
 ```html
-% #include "src/ctl_macro.h" %
+% #include "macro.h" %
 
-% CTL_TEMPLDEF(
-  example,
-  char *title;
+% TEMPLDEF(
+  sample,
+  char *message;
 ) %
 
-<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <title>% STRING(ctx->title) %</title>
-  </head>
-</html>
+<h1>% STRING($(message)) %</h1>
+<ul>
+  % for (size_t i = 0; i < 10; i++) { %
+    <li>% NUMBER(i) %</li>
+  % } %
+</ul>
 
-% CTL_ENDTEMPL %
+% ENDTEMPL %
+```
+
+```c
+#define SO_STR_IMPL
+#include <so/str.h>
+
+#define CTL_OUT (str_t *) ctl->out
+
+#define CTL_WRITE($str) { \
+  str_append(CTL_OUT, $str); \
+}
+
+#define $($var) ctx->$var
+
+#define STRING CTL_WRITE
+
+#define NUMBER($num) { str_appendf(CTL_OUT, "%%d", $num); }
+```
+
+```c
+#include <stdio.h>
+
+#define SO_CTL_IMPL
+#include <so/ctl.h>
+#define SO_STR_IMPL
+#include <so/str.h>
+
+#include "../sample.h"
+
+int main(void) {
+  str_t out = STR_NULL;
+  ctl_t *ctl = ctl_init(&out);
+  sample_t data = {
+    .message = "It works!",
+  };
+  sample_render(ctl, &data, "./sample.so");
+  printf("%s", str_get(&out));
+  str_free(&out);
+  ctl_cleanup(ctl);
+  return 0;
+}
 ```
 
 ```bash
-ctl -h example.html > ctl_example.h
-ctl -o example.html > ctl_example.so
-```
-
-```c
-#include <so/ctl.h>
-#include "ctl/ctl_example.h"
-
-#define CTL_DL_PATH($name) "./ctl_" #$name ".so"
-
-char *__out = NULL;
-
-void __ctl_write(const char *str) {
-  str_append(&__out, (char *) str);
-}
-
-ctl_t __ctl = {
-  .write = __ctl_write,
-};
-
-HTTP_GET("/example", example_page)
-  example_t example = {
-    .title = title,
-  };
-  return ctl_serve(&example, example_render, CTL_DL_PATH(example));
-}
-```
-
-```c
-#define STRING(x) ctl->write(x);
+ctl -h sample.html > sample.h
+ctl -o sample.html > sample.so
 ```

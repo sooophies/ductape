@@ -2,8 +2,8 @@
 #include <stdlib.h>
 #include <getopt.h>
 
-#define LIB_STR_IMPL
-#include <libstr.h>
+#define SO_STR_IMPL
+#include <so/str.h>
 
 #define CTL_TMP_C_PATH ".ctl_tmp.c"
 #define CTL_TMP_SO_PATH ".ctl_tmp.so"
@@ -15,14 +15,14 @@ typedef enum {
   CTL_ERR_NO_WRITE,
   CTL_ERR_UNCLOSED_CODE,
   CTL_ERR_NO_COMPILE,
-} ctl_error_t;
+} ctl_err_t;
 
 typedef enum {
   CTL_MODE_HEADER,
   CTL_MODE_MODULE,
 } ctl_mode_t;
 
-void ctl_error_str(ctl_error_t err) {
+void ctl_error_str(ctl_err_t err) {
   switch (err) {
     case CTL_ERR_OK:
       break;
@@ -44,38 +44,11 @@ void ctl_error_str(ctl_error_t err) {
   }
 }
 
-char *str_replace_all_len(char *buffer, char *str, char *replacement, int len) {
-  char *ret = NULL;
-  int str_len = strlen(str);
-  for (int i = 0; i < len; i++) {
-    char *ptr = &buffer[i];
-    if (strncmp(ptr, str, str_len) == 0) {
-      str_append(&ret, replacement);
-      i += str_len - 1;
-    }
-    else {
-      str_append_len(&ret, &buffer[i], 1);
-    }
-  }
-  return ret;
-}
-
-char *str_hex_len(char *str, int len) {
-  const int HEX = 4;
-  char *ret = calloc(HEX * len + 1, sizeof(char));
-  for (int i = 0; i < len; i++) {
-    unsigned char hex = str[i] & 0xff;
-    snprintf(ret + HEX * i, HEX * len, "\\x%02x", hex);
-  }
-  ret[HEX * len] = '\0';
-  return ret;
-}
-
-ctl_error_t ctl_render(ctl_mode_t mode, char **template, char *content) {
+ctl_err_t ctl_render(ctl_mode_t mode, str_t *template, char *content) {
   int len = strlen(content);
   int set = 0;
   int is_code = 0;
-  int templ = 0;
+  int is_templ = 0;
   str_append(template, "#include <dlfcn.h>\n");
   str_append(template, "#include <so/ctl.h>\n");
   for (int i = 0; i < len; i++) {
@@ -88,24 +61,24 @@ ctl_error_t ctl_render(ctl_mode_t mode, char **template, char *content) {
       if (is_code) {
         for (int j = 0; j < i - set; j++) {
           if (strncmp(content + set + j, "TEMPLDEF", 8) == 0) {
-            templ = 1;
+            is_templ = 1;
           }
           if (strncmp(content + set + j, "ENDTEMPL", 8) == 0) {
-            templ = 0;
+            is_templ = 0;
           }
         }
         if (mode == CTL_MODE_MODULE) {
           str_append_len(template, content + set, i - set);
           str_append(template, "\n");
         }
-        if (mode == CTL_MODE_HEADER && templ == 1) {
-          templ = 0;
-          char *templdef = NULL;
+        if (mode == CTL_MODE_HEADER && is_templ == 1) {
+          is_templ = 0;
+          str_t templdef = STR_NULL;
           str_append_len(&templdef, content + set, i - set);
           str_append(&templdef, "\n");
-          templdef = str_replace_all(templdef, "CTL_TEMPLDEF", "__CTL_TEMPLDEF_HEADER");
-          str_append(template, templdef);
-          free(templdef);
+          str_repall(&templdef, "TEMPLDEF", "__TEMPLDEF_HEADER");
+          str_concat(template, templdef);
+          str_free(&templdef);
         }
       }
       else {
@@ -122,15 +95,16 @@ ctl_error_t ctl_render(ctl_mode_t mode, char **template, char *content) {
             hex_len = str_len - idx;
           }
           rem_len -= hex_len;
-          char *str = str_replace_all_len(content + set + idx, "%%", "%", hex_len);
-          char *hex = str_hex_len(str, strlen(str));
-          if (mode == CTL_MODE_MODULE && templ == 1) {
-            str_append(template, "ctl->write(\"");
-            str_append(template, hex);
-            str_append(template, "\");\n");
+          str_t hex = STR_NULL;
+          str_append_len(&hex, content + set + idx, hex_len);
+          str_repall(&hex, "%%", "%");
+          str_to_hex(&hex);
+          if (mode == CTL_MODE_MODULE && is_templ == 1) {
+            str_append(template, "CTL_WRITE(\"");
+            str_concat(template, hex);
+            str_append(template, "\")\n");
           }
-          free(str);
-          free(hex);
+          str_free(&hex);
           idx += hex_len;
         }
       }
@@ -155,23 +129,24 @@ ctl_error_t ctl_render(ctl_mode_t mode, char **template, char *content) {
         hex_len = str_len - idx;
       }
       rem_len -= hex_len;
-      char *str = str_replace_all_len(content + set + idx, "%%", "%", hex_len);
-      char *hex = str_hex_len(str, strlen(str));
-      if (mode == CTL_MODE_MODULE && templ == 1) {
-        str_append(template, "ctl->write(\"");
-        str_append(template, hex);
-        str_append(template, "\");\n");
+      str_t hex = STR_NULL;
+      str_append_len(&hex, content + set + idx, hex_len);
+      str_repall(&hex, "%%", "%");
+      str_to_hex(&hex);
+      if (mode == CTL_MODE_MODULE && is_templ == 1) {
+        str_append(template, "CTL_WRITE(\"");
+        str_concat(template, hex);
+        str_append(template, "\")\n");
       }
-      free(str);
-      free(hex);
+      str_free(&hex);
       idx += hex_len;
     }
   }
-  *template = str_replace_all(*template, "%%", "%");
+  str_repall(template, "%%", "%");
   return CTL_ERR_OK;
 }
 
-ctl_error_t ctl_file_read(char **content, const char *filename) {
+ctl_err_t ctl_file_read(char **content, const char *filename) {
   FILE *fp = fopen(filename, "r");
   if (fp == NULL) {
     return CTL_ERR_NO_FILE;
@@ -186,7 +161,7 @@ ctl_error_t ctl_file_read(char **content, const char *filename) {
   return CTL_ERR_OK;
 }
 
-ctl_error_t ctl_file_read_binary(char **binary, size_t *len, const char *filename) {
+ctl_err_t ctl_file_read_binary(char **binary, size_t *len, const char *filename) {
   FILE *fp = fopen(filename, "rb");
   if (fp == NULL) {
     return CTL_ERR_NO_FILE;
@@ -200,12 +175,13 @@ ctl_error_t ctl_file_read_binary(char **binary, size_t *len, const char *filenam
   return CTL_ERR_OK;
 }
 
-ctl_error_t ctl_file_write(const char *content, const char *filename) {
+ctl_err_t ctl_file_write(const char *content, const char *filename) {
   FILE *fp = fopen(filename, "w");
   if (fp == NULL) {
     return CTL_ERR_NO_FILE;
   }
-  if (fwrite(content, sizeof(char), strlen(content), fp) < 0) {
+  size_t len = strlen(content);
+  if (fwrite(content, sizeof(char), len, fp) != len) {
     return CTL_ERR_NO_WRITE;
   }
   fclose(fp);
@@ -213,7 +189,7 @@ ctl_error_t ctl_file_write(const char *content, const char *filename) {
 }
 
 int main(int argc, char **argv) {
-  ctl_error_t err;
+  ctl_err_t err;
   opterr = 0;
   ctl_mode_t mode;
   char *path = NULL;
@@ -245,24 +221,22 @@ int main(int argc, char **argv) {
     ctl_error_str(err);
     return err;
   }
-  char *template = NULL;
+  str_t template = STR_NULL;
   err = ctl_render(mode, &template, content);
   free(content);
   if (err != CTL_ERR_OK) {
-    if (template != NULL) {
-      free(template);
-    }
+    str_free(&template);
     ctl_error_str(err);
     return err;
   }
   if (mode == CTL_MODE_HEADER) {
-    fprintf(stdout, "%s", template);
-    free(template);
+    fprintf(stdout, "%s", str_get(&template));
+    str_free(&template);
     return CTL_ERR_OK;
   }
   if (mode == CTL_MODE_MODULE) {
-    err = ctl_file_write(template, CTL_TMP_C_PATH);
-    free(template);
+    err = ctl_file_write(str_get(&template), CTL_TMP_C_PATH);
+    str_free(&template);
     char cmd[500];
     snprintf(cmd, sizeof(cmd), "cc -shared -fPIC -o %s %s", CTL_TMP_SO_PATH, CTL_TMP_C_PATH);
     int rc = system(cmd);
