@@ -2,6 +2,18 @@
 
 Static template generator for C
 
+_ductape_ is static template generator with dynamic linking for C.
+
+```graph
+                                 +---------+                      (dlopen)
+                           +---> |   .so   | ---------------------- load ------------------------+
++---------+    (ductape)   |     +---------+                                                     |
+|  .html  | --- compile ---+                                                                     v
++---------+                |     +---------+                  +----------+      (cc)        +----------+
+                           +---> |   .h    | --- include ---> |  main.c  | --- compile ---> |   main   |
+                                 +---------+                  +----------+                  +----------+
+```
+
 ## Installation
 
 ```
