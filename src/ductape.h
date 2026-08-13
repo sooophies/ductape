@@ -31,9 +31,9 @@ typedef struct {
   const char *dl_path;
 } duc_templref_t;
 
-// @macro __TEMPLDEF_MACRO
+// @macro __DUC_TEMPLDEF_MACRO
 // @internal
-#define __TEMPLDEF_MACRO($name, $params) \
+#define __DUC_TEMPLDEF_MACRO($name, $params) \
   typedef struct { \
     $params \
   } $name##_t; \
@@ -69,31 +69,31 @@ typedef struct {
     return 0; \
   }
 
-// @macro __TEMPLDEF_HEADER
+// @macro __DUC_TEMPLDEF_HEADER
 // @internal
-#define __TEMPLDEF_HEADER($name, $params) \
-  __TEMPLDEF_MACRO($name, $params) \
+#define __DUC_TEMPLDEF_HEADER($name, $params) \
+  __DUC_TEMPLDEF_MACRO($name, $params) \
   \
   void duc_##$name(void *out, $name##_t *ctx);
 
-// @macro TEMPLDEF
-#define TEMPLDEF($name, $params) \
-  __TEMPLDEF_MACRO($name, $params) \
+// @macro DUC_TEMPLDEF
+#define DUC_TEMPLDEF($name, $params) \
+  __DUC_TEMPLDEF_MACRO($name, $params) \
   \
   void duc_##$name(void *out, $name##_t *ctx) {
 
-// @macro ENDTEMPL
-#define ENDTEMPL }
+// @macro DUC_ENDTEMPL
+#define DUC_ENDTEMPL }
 
-// @macro TEMPLBIND
-#define TEMPLBIND($name, $data, $dl_path) \
+// @macro DUC_TEMPLBIND
+#define DUC_TEMPLBIND($name, $data, $dl_path) \
   (duc_templref_t) { \
     .fn = $name##_render, \
     .data = $data, \
     .dl_path = $dl_path, \
   },
 
-// @macro INCLUDE
-#define INCLUDE($name) ctx->$name.fn(duc, ctx->$name.data, ctx->$name.dl_path);
+// @macro DUC_INCLUDE
+#define DUC_INCLUDE($name) ctx->$name.fn(duc, ctx->$name.data, ctx->$name.dl_path);
 
 #endif // _SO_DUC_H

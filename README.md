@@ -35,21 +35,21 @@ The file can be extended with custom macros (like `STRING`, `NUMBER`, `MARKDOWN`
 #define STRING DUC_WRITE
 ```
 
-The template `example.html` is defined (could be any kind of language), which includes the previously defined macro header file, followed by the start of the template definition `TEMPLDEF` with the first parameter being the UID and succeeding with varies parameters which allow for injecting dynamic data. The end of the template is marked with `ENDTEMPL`. Inside the template definition. the content is rendered, while content outside will be ignored.
+The template `example.html` is defined (could be any kind of language), which includes the previously defined macro header file, followed by the start of the template definition `DUC_TEMPLDEF` with the first parameter being the UID and succeeding with varies parameters which allow for injecting dynamic data. The end of the template is marked with `DUC_ENDTEMPL`. Inside the template definition. the content is rendered, while content outside will be ignored.
 
 The symbol `%` marks the delimiter between template and C code. In order to use the delimiter in the template it needs to be repeated twice to escape the character. All parameters passed into the template are bound to the `ctx` variable.
 
 ```html
 % #include "macro.h" %
 
-% TEMPLDEF(
+% DUC_TEMPLDEF(
   example,
   char *message;
 ) %
 
 <p>% STRING(ctx->message) %</p>
 
-% ENDTEMPL %
+% DUC_ENDTEMPL %
 ```
 
 The template can be compiled with the the installed CLI command `ductape`. Simply pass a list of files to the command and it will generate the corresponding `.h` (header) and `.so` (shared library) files based on the specified UID of the template.
